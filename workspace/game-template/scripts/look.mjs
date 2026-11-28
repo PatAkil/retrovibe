@@ -223,6 +223,45 @@ async function runScene(browser, spec, multi) {
   }
 }
 
+async function runFirstScene(session, spec) {
+  const { page, canvas, hook, errors } = session;
+  const seed = seedFor(spec.scene);
+  const errStart = errors.length;
+  try {
+    const result = await captureSceneOnLoadedPage(page, canvas, hook, { spec, seed, multi: true, errors: [...errors] });
+    const added = errors.slice(errStart);
+    if (added.length > 0) {
+      result.errors.push(...added);
+      result.ok = false;
+    }
+    return result;
+  } catch (e) {
+    return { scene: labelFor(spec), ok: false, state: null, errors: [...errors, `look: ${e.message.split('\n')[0]}`], shot: null };
+  }
+}
+
+async function runResetScene(session, spec) {
+  const { page, canvas, hook, errors } = session;
+  const seed = seedFor(spec.scene);
+  if (hook.unsupported.includes(spec.scene)) {
+    return { scene: labelFor(spec), ok: false, state: null, errors: [], shot: null, unsupported: true };
+  }
+  const errStart = errors.length;
+  try {
+    await page.evaluate(({ s, n }) => window.__retrovibe.resetScene(s, n), { s: spec.scene, n: Number(seed ?? 1) });
+    const result = await captureSceneOnLoadedPage(page, canvas, hook, { spec, seed, multi: true, errors: [] });
+    const added = errors.slice(errStart);
+    if (added.length > 0) {
+      result.errors.push(...added);
+      result.ok = false;
+    }
+    return result;
+  } catch (e) {
+    const sceneErrors = [...errors.slice(errStart), `look: ${e.message.split('\n')[0]}`];
+    return { scene: labelFor(spec), ok: false, state: null, errors: sceneErrors, shot: null };
+  }
+}
+
 async function runReusedPage(browser, specs) {
   const [first, ...rest] = specs;
   const page = await browser.newPage();
@@ -237,22 +276,14 @@ async function runReusedPage(browser, specs) {
       return specs.map((spec) => ({ scene: labelFor(spec), ok: false, state: null, errors: [...errors], shot: null }));
     }
     const hook = await readHook(page);
-    const results = [await captureSceneOnLoadedPage(page, canvas, hook, { spec: first, seed: firstSeed, multi: true, errors: [...errors] })];
+    const session = { page, canvas, hook, errors };
+    const results = [await runFirstScene(session, first)];
     if (!hook.canReset) {
       const remaining = await Promise.all(rest.map((spec) => runScene(browser, spec, true)));
       return [...results, ...remaining];
     }
     for (const spec of rest) {
-      const sceneErrors = [];
-      const seed = seedFor(spec.scene);
-      if (hook.unsupported.includes(spec.scene)) {
-        results.push({ scene: labelFor(spec), ok: false, state: null, errors: sceneErrors, shot: null, unsupported: true });
-        continue;
-      }
-      const errStart = errors.length;
-      await page.evaluate(({ s, n }) => window.__retrovibe.resetScene(s, n), { s: spec.scene, n: Number(seed ?? 1) });
-      sceneErrors.push(...errors.slice(errStart));
-      results.push(await captureSceneOnLoadedPage(page, canvas, hook, { spec, seed, multi: true, errors: sceneErrors }));
+      results.push(await runResetScene(session, spec));
     }
     return results;
   } finally {

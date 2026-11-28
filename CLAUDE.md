@@ -157,7 +157,7 @@ Working within them:
 | `npm run look -- [--scene S \| --scenes S1,S2,...] [--seed N] [--keys "Left,Space"] [--steps N] [--out f.png] [--no-shot]` | One JSON line per scene `{ok, state, errors, shot}` (`--scenes title,playing,gameover` batches multiple scenes in one browser launch); exit 1 on any console/page error or no canvas, exit 2 when the game lists the scene as `unsupported`. With `--scene`/`--scenes`/`--seed` the page holds the loop and each key is followed by `--steps` (default 30) fixed ticks — same arguments, same pixels. Scenes: `title playing paused gameover win`. Shots: `$AIR_ARTIFACTS_DIR/look/<game>/`, else `/tmp/retrovibe-look/<game>/` |
 | `npm run smoke` | Page loads, a `<canvas>` attaches, zero `console.error`/page errors over 40 frames (`SMOKE_URL` overrides the target) |
 | `npm run verify [-- --scenes S1,S2,...]` | eyes, serve, lint, check, build, smoke (or batched `look` when `--scenes` is given, avoiding a second Chromium launch) (+ `sim:quick` as INFO when `sim/run.mjs` exists); one `PASS/FAIL/INFO` line per gate, then `TOTAL`. Reuses a server on 5173 only if it serves THIS game, else starts its own on a free port and stops it |
-| `npm run verify -- --full` | adds knip, jscpd, depcruise, `dist:no-hook` (no `__retrovibe` in `dist/`), `look:all` (every scene, replacing `smoke`) |
+| `npm run verify -- --full` | adds knip, jscpd, depcruise, `dist:no-hook` (no `__retrovibe` in `dist/`), `look:all` (every scene, alongside `smoke`) |
 
 `LOOK_URL`/`SMOKE_URL` point any of them at another server.
 
@@ -165,15 +165,16 @@ Working within them:
 absent from the build): `?seed=<uint>` routes the game's random decisions through a
 seeded PRNG (`g.rng`); `?scene=<title|playing|paused|gameover|win>` boots a deterministic
 fixture (seed defaults to 1); `&hold=1` also seeds `Math.random` and stops the loop from
-ticking or drawing. `window.__retrovibe = { state(), step(n), press(action), messages,
+ticking or drawing. `window.__retrovibe = { state(), step(n), press(action), resetScene(scene, seed?), messages,
 unsupported }`: `state()` is the game's JSON snapshot, `step(n)` runs n fixed ticks and
 renders once, `press('A'|'B'|'PAUSE'|'UP'|'DOWN'|'LEFT'|'RIGHT')` queues one edge press
-for the next tick, `messages` collects the runtime messages, `unsupported: string[]` lists
-scenes the game cannot reach (e.g. `['win']`) — `look` exits 2 for them and `look:all`
-reports them instead of failing.
-A game without one of the five scenes (usually WIN) removes it from the hook's `Fixture` type
-and `FIXTURES` list and names it in `UNSUPPORTED`; the hook then ignores `?scene=<name>`
-silently, so `look` exits 2 instead of 1. The scene machine's type still requires `WIN`
+for the next tick, `resetScene(scene, seed?)` resets state and applies a fixture on the
+same page when `reset` is supplied, `messages` collects the runtime messages, `unsupported: string[]` lists
+scenes the game cannot reach (e.g. `['win']`) — `look --scene` exits 2 for them and `--scenes`/`look:all`
+report them without failing.
+A game without one of the five scenes (usually WIN) omits it from the `Partial<Record<DevFixture, () => void>>`
+map returned by `fixtures` in `createDevHook` and names it in `UNSUPPORTED` (passed as `unsupported`);
+the hook then ignores `?scene=<name>` silently, so `look --scene` exits 2 instead of 1. The scene machine's type still requires `WIN`
 entries in the `frame.ts` update/render tables — keep them as the terminal-screen no-ops.
 `--steps N` applies after each key in `--keys`.
 

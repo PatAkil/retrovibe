@@ -5,7 +5,9 @@
       "npm run look",
       "npm run smoke",
       "npm run verify",
-      "npm run setup"
+      "npm run setup",
+      "npm run gate",
+      "node harness/new-game.mjs"
     ]
   },
   "hooks": {

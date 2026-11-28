@@ -39,7 +39,7 @@ Pick **ONE** named `Palette` and index it via a tuple `const PAL = PICO8` (zero 
 ## 2. Pixel scale & sprite craft
 
 - **Canvas:** `createPixelCanvas` at low logical resolution (160–320 wide; reference `240×160` at `scale: 3`). Draw strictly in logical px; `pc.clear(PAL[0])` un-shaken at frame start.
-- **Size floors:** player `>= H/12` (≈14 px at 160; `16×12` target); other gameplay-critical entities (hazards, pickups, projectiles) `>= H/20` (≈8 px at 160). Hitboxes `{w, h}` within ~1 px of rendered size.
+- **Size floors:** player `>= H/12` (≈14 px at 160; `16×12` target); other gameplay-critical entities (hazards, pickups, projectiles) `>= H/20` (≈8 px at 160). Hitboxes `{w, h}` within ~1 px of rendered size (excluding keyline; a slight 1–2 px forgiving player hurtbox inset is allowed).
 - **Sprite craft (`makeSprite` / `drawSprite`):** author gameplay sprites at **`px = 1` at full rendered size** with **2–3 palette tones** (body/shade/highlight) + a **dark keyline** (authored `O` char preferred so footprint stays honest, or `{ outline }` with hitbox on inner size). Keyline must clear `3:1` against both the entity and any textured surface it overlaps.
 - **Animation & facing:** every living entity gets a **2-frame animation** (`frameIndex(clock, fps, 2)`, 3–8 fps) built once at module scope; mirror facing once at setup with `flipSprite` (never per frame).
 
@@ -54,7 +54,7 @@ Pick **ONE** named `Palette` and index it via a tuple `const PAL = PICO8` (zero 
 - **Backgrounds (≥2 depth planes):** a far horizon band (`fillBands` or solid rect) in the **top or bottom quarter only** (≤1.3:1 vs clear color, **solid step — never a dithered horizon or mid-field band**) plus dark framing silhouettes. Both planes sit at or below the ambient band; keep the play field calm (`fillDither` belongs on small surfaces — slab faces, lips, seabeds — never tiled under fast actors).
 - **Surfaces:** every platform, brick, paddle, or panel is a `drawBevel` slab with ≤1 texture strip; pits fall away via `fillBands` into `PAL[0]` (stay in palette); add a `drawFrame` bezel where the fiction has walls.
 - **Title screen:** real game name via `drawLogo` (`color`/`shade`/`shadow` from palette) + 1-line hook + **large hero prop** (`px` 2–4; a row-authored keyline scales past `px: 2` only when `<= 2:1` vs ground, else author a dedicated poster sprite) + pulsing prompt (`blink`/`pulse`) + `controlHints(input)` (`BUTTON_KEY`, `{ shadow: true }` over texture).
-- **Terminal screens (`GAME_OVER`/`WIN`):** `dimScene(pc, 0.6)` + **HOLLOW `drawFrame` bezel** around the headline — dim OR opaque `drawPanel` plate, never both.
+- **Terminal screens (`GAME_OVER`/`WIN`):** `dimScene(pc, 0.6)` + **HOLLOW `drawFrame` bezel** around the headline (suppress world banners/HUD behind it) — OR an opaque `drawPanel` plate without `dimScene` (dim OR plate, never both).
 
 ## Visual sign-off
 

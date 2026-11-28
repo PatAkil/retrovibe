@@ -152,10 +152,11 @@ async function lookScenes(list) {
   const verdicts = list.map((scene) => sceneVerdict(scene, parsed.get(scene), fallback));
   const failed = verdicts.filter((v) => v.status === 'fail');
   const skipped = verdicts.filter((v) => v.status === 'unsupported').map((v) => v.scene);
+  const shots = verdicts.filter((v) => v.status === 'ok' && typeof v.shot === 'string').map((v) => `${v.scene}: ${v.shot}`);
   const out = verdicts.map((v) => `${v.scene}: ${v.status}${v.detail ? ` ${v.detail}` : ''}`).join('\n');
   const ok = list.length - failed.length - skipped.length;
   const note = `${ok} scenes ok${skipped.length > 0 ? `, unsupported by the game: ${skipped.join(', ')}` : ''}`;
-  return { code: failed.length > 0 ? 1 : 0, out: `${out}\n`, note: failed.length > 0 ? '' : note };
+  return { code: failed.length > 0 ? 1 : 0, out: `${out}\n`, note: failed.length > 0 ? '' : note, lines: failed.length > 0 ? [] : shots };
 }
 
 function filesUnder(dir) {
@@ -197,10 +198,7 @@ function fullGates() {
 }
 
 function browserGate() {
-  if (FULL) {
-    return [];
-  }
-  if (CUSTOM_SCENES !== null && CUSTOM_SCENES.length > 0) {
+  if (!FULL && CUSTOM_SCENES !== null && CUSTOM_SCENES.length > 0) {
     return [{ name: 'look', light: true, after: ['eyes', 'serve'], exec: () => lookScenes(CUSTOM_SCENES) }];
   }
   return [{ name: 'smoke', light: true, after: ['eyes', 'serve'], exec: script('smoke.mjs') }];
@@ -210,8 +208,8 @@ export function gates() {
   const list = [
     { name: 'eyes', light: true, exec: eyes },
     { name: 'serve', light: true, exec: serve },
-    { name: 'lint', exec: tool('eslint', '.', '--cache', '--cache-location', cacheFile('eslintcache')) },
-    { name: 'check', exec: tool('tsc', '--noEmit', '--incremental', '--tsBuildInfoFile', cacheFile('tsbuildinfo')) },
+    { name: 'lint', exec: toolIn({ env: { RETROVIBE_FAST_LINT: '0' } }, 'eslint', '.') },
+    { name: 'check', exec: tool('tsc', '--noEmit', '--incremental', '--tsBuildInfoFile', cacheFile('tsbuildinfo-verify')) },
     { name: 'build', exec: tool('vite', 'build', '--logLevel', 'warn') },
     ...browserGate(),
     ...simGates(),
@@ -219,16 +217,41 @@ export function gates() {
   return FULL ? list.concat(fullGates()) : list;
 }
 
-export async function recordGreen() {
+function shouldRecordGreen() {
   if (process.env.RETROVIBE_SKIP_RECORD_GREEN === '1') {
+    return false;
+  }
+  return FULL || CUSTOM_SCENES === null || CUSTOM_SCENES.length === 0;
+}
+
+export async function captureFingerprint() {
+  if (!shouldRecordGreen()) {
+    return null;
+  }
+  const feedback = walkUp(join('harness', 'agent-feedback.mjs'));
+  if (feedback === null) {
+    return null;
+  }
+  try {
+    const r = await run(process.execPath, [feedback, 'fingerprint', GAME]);
+    const fp = r.code === 0 ? r.out.trim() : '';
+    return fp !== '' ? fp : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function recordGreen(fp) {
+  if (!shouldRecordGreen()) {
     return;
   }
   const feedback = walkUp(join('harness', 'agent-feedback.mjs'));
   if (feedback === null) {
     return;
   }
+  const args = fp ? [feedback, 'record-green', GAME, '--fp', fp] : [feedback, 'record-green', GAME];
   try {
-    await run(process.execPath, [feedback, 'record-green', GAME]);
+    await run(process.execPath, args);
   } catch {
     return;
   }

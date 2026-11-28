@@ -191,8 +191,8 @@ export function createDevHook<TState>(opts: DevHookOptions<TState>): LoopCallbac
     resetScene: opts.reset
       ? (scene: string, seed = 1): TState => {
           manual = true;
-          messages.length = 0;
           opts.reset?.();
+          messages.length = 0;
           const parsed = parseFixture(scene, unsupported);
           applyFixture(parsed, seed);
           opts.render();

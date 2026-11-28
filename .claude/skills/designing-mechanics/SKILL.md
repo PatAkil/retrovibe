@@ -25,7 +25,7 @@ If the user's prompt already specifies the core systems, stat/content tables, sc
 
 ## 3. Write the contract before the code
 
-When the direction is agreed, write or edit the game's `DESIGN.md` **first** (in the clone, next to `STYLE.md`; a new game creates it right after creating-a-game's Step 3). Keep these sections, short:
+When the direction is agreed, write or edit the game's `DESIGN.md` **first** (in the clone, next to `STYLE.md`; a new game creates it right after creating-a-game's Step 2). Keep these sections, short:
 
 - **The run in one paragraph** — the loop, the lose condition, the win condition.
 - **Systems** — each with its rules in plain sentences, its types and its tuning constants by name (the names `game/types.ts` will carry, e.g. `HERO_START`, `POTION_HEAL`).
@@ -39,7 +39,7 @@ The layout is fixed by the lint and dependency-cruiser boundary: rules are **hea
 
 ## 4. Then build in milestones
 
-Hand to **creating-a-game** (Step 4) or **iterating-on-a-game**:
+Hand to **creating-a-game** (Step 3) or **iterating-on-a-game**:
 
 1. **Rules first, headless**: write `types.ts`, `data.ts`, and `game/sim/*` per **balancing-with-the-simulator**'s layout in parallel `Write` calls, with `sim/run.mjs` and its policies. Run `npm run check && npm run lint` once at the end of the batch (not after every single file save); then run `npm run sim` to see the new system move the numbers against the targets.
 2. **Presentation second**: write screens, sprites, and juice per **ensuring-arcade-visuals** and `STYLE.md` in parallel `Write` calls; inspect all screens in **one batched** `npm run look -- --scenes title,playing,gameover` (plus any extra query params like `playing?screen=shop`). A sub-screen inside `PLAYING` gets reached by the dev hook — extend `game/devhook.ts`'s fixture builders so `--scenes` lands on the screen that matters, and report the sub-screen in `state()`.

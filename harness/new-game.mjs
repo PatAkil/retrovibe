@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, cpSync, existsSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EYES_MARKER } from './browser.mjs';
@@ -9,7 +10,10 @@ const WORKSPACE = join(ROOT, 'workspace');
 const TEMPLATE = join(WORKSPACE, 'game-template');
 const VALID_NAME = /^[a-z0-9][a-z0-9-]*$/;
 const SKIP_CLONE = new Set(['dist', '.claude', 'node_modules']);
-const DEV_URL = process.env.JBCENTRAL_EXPOSED_PORT_URL_5173 || 'http://localhost:5173/';
+const DEFAULT_PORT = 5173;
+const requestedPort = Number(process.env.VITE_PORT ?? DEFAULT_PORT);
+const DEV_PORT = Number.isInteger(requestedPort) && requestedPort > 0 ? requestedPort : DEFAULT_PORT;
+const DEV_URL = (DEV_PORT === DEFAULT_PORT && process.env.JBCENTRAL_EXPOSED_PORT_URL_5173) || `http://localhost:${String(DEV_PORT)}/`;
 
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
@@ -41,19 +45,28 @@ function cloneTemplate(dest) {
   });
 }
 
-function ensureEyes() {
+function eyesMarkerFresh() {
   try {
-    if (JSON.parse(readFileSync(EYES_MARKER, 'utf8')).ready === true) {
-      return 'ready (cached)';
+    const marker = JSON.parse(readFileSync(EYES_MARKER, 'utf8'));
+    if (marker?.ready !== true || typeof marker.chromium !== 'string' || !existsSync(marker.chromium)) {
+      return false;
     }
+    const fromEnv = process.env.CHROMIUM_PATH ?? '';
+    return fromEnv === '' || fromEnv === marker.chromium;
   } catch {
-    void 0;
+    return false;
+  }
+}
+
+function ensureEyes() {
+  if (eyesMarkerFresh()) {
+    return { ready: true, status: 'ready (cached)' };
   }
   const r = spawnSync(process.execPath, [join(ROOT, 'harness', 'setup-eyes.mjs')], { cwd: ROOT, encoding: 'utf8' });
   if (r.status !== 0) {
-    return `not ready (${(r.stderr || r.stdout).trim().slice(0, 120)})`;
+    return { ready: false, status: `not ready (${(r.stderr || r.stdout).trim().slice(0, 120)})` };
   }
-  return 'ready (initialized)';
+  return { ready: true, status: 'ready (initialized)' };
 }
 
 function styleSummary(gameDir) {
@@ -83,52 +96,102 @@ function styleDigest(excludeName) {
   return digest.sort();
 }
 
-function killPidFile(pidPath) {
+function signalPid(pid, signal) {
   try {
-    const pid = Number.parseInt(readFileSync(pidPath, 'utf8').trim(), 10);
-    if (Number.isFinite(pid) && pid > 0) {
-      try {
-        process.kill(-pid, 'SIGTERM');
-      } catch {
-        process.kill(pid, 'SIGTERM');
-      }
+    process.kill(-pid, signal);
+  } catch {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      void 0;
+    }
+  }
+}
+
+function killPidFile(pidPath) {
+  let pid = null;
+  try {
+    const parsed = Number.parseInt(readFileSync(pidPath, 'utf8').trim(), 10);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      pid = parsed;
+      signalPid(pid, 'SIGTERM');
     }
   } catch {
     void 0;
   }
   rmSync(pidPath, { force: true });
+  return pid;
 }
 
-function reclaimPort() {
+function portInUse(port, host) {
+  return new Promise((resolve) => {
+    const srv = createServer();
+    srv.once('error', (err) => { resolve(err.code === 'EADDRINUSE'); });
+    srv.listen(port, host, () => { srv.close(() => { resolve(false); }); });
+  });
+}
+
+async function isPortFree(port) {
+  const [v4, v6] = await Promise.all([portInUse(port, '127.0.0.1'), portInUse(port, '::1')]);
+  return !v4 && !v6;
+}
+
+async function reclaimPort(port) {
+  const pids = [];
   for (const name of readdirSync('/tmp')) {
     if (name.startsWith('retrovibe-dev-') && name.endsWith('.pid')) {
-      killPidFile(join('/tmp', name));
+      const pid = killPidFile(join('/tmp', name));
+      if (pid !== null) {
+        pids.push(pid);
+      }
     }
   }
+  for (let i = 0; i < 100; i += 1) {
+    if (await isPortFree(port)) {
+      return;
+    }
+    if (i === 50) {
+      for (const pid of pids) {
+        signalPid(pid, 'SIGKILL');
+      }
+    }
+    await sleep(50);
+  }
+  fail(`port ${String(port)} is already in use (stop the existing server first)`);
 }
 
-async function waitForLog(logPath, child) {
-  for (let i = 0; i < 300; i++) {
+function cleanupChild(child, pidPath) {
+  if (child.pid !== undefined && child.exitCode === null) {
+    signalPid(child.pid, 'SIGTERM');
+  }
+  rmSync(pidPath, { force: true });
+}
+
+async function waitForLog(logPath, child, state, port) {
+  const portText = String(port);
+  for (let i = 0; i < 300; i += 1) {
+    if (state.error !== null) {
+      throw new Error(`failed to spawn vite: ${state.error.message}`);
+    }
     if (child.exitCode !== null) {
       const out = existsSync(logPath) ? readFileSync(logPath, 'utf8') : '';
-      fail(`vite exited early (${String(child.exitCode)}):\n${out}`);
+      throw new Error(`vite exited early (${String(child.exitCode)}):\n${out}`);
     }
     if (existsSync(logPath)) {
       const text = readFileSync(logPath, 'utf8');
-      if (text.includes('Local') && text.includes('5173')) {
+      if (text.includes('Local') && text.includes(portText)) {
         return;
       }
     }
     await sleep(50);
   }
-  fail(`vite did not report ready on 5173 within 15s (see ${logPath})`);
+  throw new Error(`vite did not report ready on ${portText} within 15s (see ${logPath})`);
 }
 
-async function startDevServer(name, dest) {
-  reclaimPort();
+async function startDevServer(name, dest, port) {
   const viteBin = join(ROOT, 'node_modules', '.bin', 'vite');
   if (!existsSync(viteBin)) {
-    fail('node_modules/.bin/vite not found — run npm install at repo root');
+    throw new Error('node_modules/.bin/vite not found — run npm install at repo root');
   }
   const logPath = `/tmp/retrovibe-dev-${name}.log`;
   const pidPath = `/tmp/retrovibe-dev-${name}.pid`;
@@ -140,8 +203,17 @@ async function startDevServer(name, dest) {
     detached: true,
   });
   closeSync(fd);
-  writeFileSync(pidPath, `${String(child.pid)}\n`);
-  await waitForLog(logPath, child);
+  const state = { error: null };
+  child.once('error', (err) => { state.error = err; });
+  if (child.pid !== undefined) {
+    writeFileSync(pidPath, `${String(child.pid)}\n`);
+  }
+  try {
+    await waitForLog(logPath, child, state, port);
+  } catch (err) {
+    cleanupChild(child, pidPath);
+    throw err;
+  }
   child.unref();
   return { pid: child.pid, logPath, pidPath };
 }
@@ -156,16 +228,27 @@ async function main() {
     fail(`workspace/${name} already exists`, 2);
   }
   ensureTemplateClean(allowDirty);
-  cloneTemplate(dest);
   const eyes = ensureEyes();
+  if (!eyes.ready) {
+    console.log(JSON.stringify({ ok: false, game: `workspace/${name}`, eyes: eyes.status }, null, 2));
+    process.exit(1);
+  }
+  await reclaimPort(DEV_PORT);
+  cloneTemplate(dest);
+  let server;
+  try {
+    server = await startDevServer(name, dest, DEV_PORT);
+  } catch (err) {
+    rmSync(dest, { recursive: true, force: true });
+    fail(err instanceof Error ? err.message : String(err));
+  }
   const digest = styleDigest(name);
-  const server = await startDevServer(name, dest);
   console.log(JSON.stringify({
     ok: true,
     game: `workspace/${name}`,
     url: DEV_URL,
     pid: server.pid,
-    eyes,
+    eyes: eyes.status,
     styleDigest: digest,
   }, null, 2));
 }

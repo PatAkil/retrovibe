@@ -12,6 +12,7 @@ const LIMIT_MS = {
   stop: 580000,
   'session-start': 25000,
   'subagent-start': 25000,
+  fingerprint: 15000,
   'record-green': 15000,
   precommit: 590000,
   gate: 590000,
@@ -67,26 +68,60 @@ function subagentStart(input, repo) {
   return { code: 0 };
 }
 
-function recordGreen(_input, repo) {
-  const arg = process.argv[3];
+function unitTarget(repo, arg) {
   if (!arg) {
-    return { code: 0 };
+    return null;
   }
   const rel = relative(realPathOrSelf(repo.root), realPathOrSelf(resolve(arg))).replace(/\\/g, '/').replace(/\/+$/, '');
   if (rel === '' || rel.startsWith('..')) {
-    return { code: 0 };
+    return null;
   }
   const unit = unitOf(repo.root, `${rel}/`);
   if (unit.kind === 'gone' || unit.kind === 'tooling') {
-    return { code: 0 };
+    return null;
   }
   const all = gatedFiles(repo.root);
   if (all.length === 0) {
+    return null;
+  }
+  return { unit, fp: unitFingerprint(repo.root, unit, all) };
+}
+
+function parseRecordArgs(args) {
+  let dir = '';
+  let expectedFp = null;
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === '--fp' && i + 1 < args.length) {
+      expectedFp = args[i + 1];
+      i += 1;
+    } else if (args[i].startsWith('--fp=')) {
+      expectedFp = args[i].slice(5);
+    } else if (!args[i].startsWith('--') && dir === '') {
+      dir = args[i];
+    }
+  }
+  return { dir, expectedFp };
+}
+
+function printFingerprint(_input, repo) {
+  const target = unitTarget(repo, process.argv[3]);
+  if (target !== null) {
+    process.stdout.write(`${target.fp}\n`);
+  }
+  return { code: 0 };
+}
+
+function recordGreen(_input, repo) {
+  const { dir, expectedFp } = parseRecordArgs(process.argv.slice(3));
+  const target = unitTarget(repo, dir);
+  if (target === null) {
     return { code: 0 };
   }
-  const fp = unitFingerprint(repo.root, unit, all);
+  if (expectedFp !== null && target.fp !== expectedFp) {
+    return { code: 0 };
+  }
   updateState(repo.dir, (state) => {
-    state.green[unit.id] = fp;
+    state.green[target.unit.id] = target.fp;
   });
   return { code: 0 };
 }
@@ -96,6 +131,7 @@ const COMMANDS = {
   stop: handleStop,
   'session-start': sessionStart,
   'subagent-start': subagentStart,
+  fingerprint: printFingerprint,
   'record-green': recordGreen,
   precommit: (_input, repo) => precommit(repo),
   gate: (_input, repo) => gateByHand(repo),

@@ -9,7 +9,7 @@ Owns the **only** quality checklist in the repo (feel & correctness + margins/re
 
 ## The 15-item pre-handoff checklist
 
-- [ ] **1. Margins & readability:** All HUD/hints sit inside `SAFE_MARGIN` (8 px) via `drawScore`, `drawLives`, `hudText`; gameplay entities clamp to `SAFE_MARGIN`. Size floors met: player `>= H/12` (≈14 px at 160), other critical `>= H/20` (≈8 px), hitboxes within ~1 px of rendered size. Contrast floors (`contrast()`): `>= 3:1` on black, `>= 4.5:1` authored on non-black clear, `>= 3:1` vs overlapped scenery; ambient `1.8–2.5:1`; grayscale-safe.
+- [ ] **1. Margins & readability:** All HUD/hints sit inside `SAFE_MARGIN` (8 px) via `drawScore`, `drawLives`, `hudText`; gameplay entities clamp to `SAFE_MARGIN`. Size floors met: player `>= H/12` (≈14 px at 160), other critical `>= H/20` (≈8 px), hitboxes within ~1 px of rendered size (excluding keyline; a slight 1–2 px forgiving player hurtbox inset is allowed). Contrast floors (`contrast()`): `>= 3:1` on black, `>= 4.5:1` authored on non-black clear, `>= 3:1` vs overlapped scenery; ambient `1.8–2.5:1`; grayscale-safe.
 - [ ] **1b. Prompts pulse, never blink off:** Every `PRESS A` / `RESTART` prompt alternates two visible palette tones via clock-driven `blink`/`pulse` — never disappears completely.
 - [ ] **2. Playable loop, reachable lose, GET READY & difficulty ramp:** `createScenes` wires `TITLE → PLAYING ⇄ PAUSED → (GAME_OVER | WIN) → restart` with a genuinely reachable lose condition. **Endless/score games** (finite-goal games exempt): hold hazards inert for 0.5–1 s at run start with a `GET READY` overlay (timer inside `PLAYING`), and ramp difficulty noticeably within 30 s / real pressure by ~2 min (`×1.10–1.15` per pickup + `~+1%/s` compounding time ramp).
 - [ ] **3. Ambient fits the world:** `createParticles` / `setAmbient` preset matches the fiction (`'stars'`, `'rain'`, `'snow'`, `'embers'`, `'bubbles'`, or `null` indoors).
@@ -23,7 +23,7 @@ Owns the **only** quality checklist in the repo (feel & correctness + margins/re
 - [ ] **9. Alt-tab resume:** `createLoop` clamps/pauses automatically; game code uses accumulated `dt` only — zero `Date.now()`/`performance.now()` gameplay timers.
 - [ ] **10. Performance sanity:** Simulation runs in fixed `update(dt)`, `render` is pure drawing; sprites built once at module scope, no per-frame allocations.
 - [ ] **11. Visual distinctness:** Diverges from the reference game, fixtures, and `workspace/` digest (**ensuring-arcade-visuals** §0).
-- [ ] **11b. Art direction — not a demo:** `px = 1` full-size multi-tone outlined sprites (`makeSprite`/`flipSprite`/`frameIndex`), ≥2 calm background depth planes (`fillBands`/`fillDither`), `drawBevel`/`drawFrame` surfaces, `drawLogo` + large hero prop title, `dimScene` + hollow `drawFrame` terminal screens (`drawPanel` only without dim).
+- [ ] **11b. Art direction — not a demo:** `px = 1` full-size multi-tone outlined sprites (`makeSprite`/`flipSprite`/`frameIndex`), ≥2 calm background depth planes (`fillBands`/`fillDither`), `drawBevel`/`drawFrame` surfaces, `drawLogo` + large hero prop title, `dimScene` + hollow `drawFrame` terminal screens with world banners/HUD suppressed (or opaque `drawPanel` without `dimScene` — never both).
 
 ## Sign-off
 

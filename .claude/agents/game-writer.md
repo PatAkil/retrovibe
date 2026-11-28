@@ -61,8 +61,9 @@ Discipline:
   `game/devhook.ts` only needs `snapshot`, `reset`, `fixtureBuilders`, and `unsupported`
   (~25–45 lines total).
 - **Verification before reporting:** when you are the sole writer, run
-  `npm run verify -- --scenes title,playing,gameover` (one Chromium launch) and view the
-  screenshots with zero errors. Do **not** run `npm run verify -- --full` on normal
+  `npm run verify -- --scenes title,playing,gameover` (one Chromium launch; PASS prints
+  each scene's screenshot path directly, while full `state` JSON comes from `npm run look`)
+  and view the screenshots with zero errors. Do **not** run `npm run verify -- --full` on normal
   new-game creation (reserve `--full` for structural/template changes, CI, or explicit
   full-audit requests). If `${TMPDIR:-/tmp}/retrovibe-<uid>/eyes.json` is not ready,
   run `npm run setup` at the repo root.

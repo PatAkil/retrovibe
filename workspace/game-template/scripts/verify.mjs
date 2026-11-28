@@ -1,5 +1,5 @@
 import { availableParallelism } from 'node:os';
-import { gates, recordGreen, stopChildren, stopServer } from './gates.mjs';
+import { captureFingerprint, gates, recordGreen, stopChildren, stopServer } from './gates.mjs';
 
 const envSlots = Number(process.env.VERIFY_SLOTS);
 const SLOTS = Number.isInteger(envSlots) && envSlots > 0
@@ -23,6 +23,10 @@ function printResult(g, r, secs) {
   console.log(`${label(g, pass).padEnd(4)}  ${g.name.padEnd(12)} ${secs.toFixed(1).padStart(5)}s${note ? `  ${note}` : ''}`);
   if (!pass && r.out.trim() !== '') {
     console.log(tail(r.out));
+  } else if (pass && Array.isArray(r.lines) && r.lines.length > 0) {
+    for (const line of r.lines) {
+      console.log(`    ${line}`);
+    }
   }
 }
 
@@ -112,13 +116,14 @@ async function main() {
       process.exit(signal === 'SIGINT' ? 130 : 143);
     });
   }
+  const preFp = await captureFingerprint();
   const failed = await runAll().finally(stopServer);
   const total = ((Date.now() - t0) / 1000).toFixed(1);
   console.log(`TOTAL ${failed.length > 0 ? `FAIL (${failed.join(', ')})` : 'PASS'} in ${total}s`);
   if (failed.length > 0) {
     process.exitCode = 1;
   } else {
-    await recordGreen();
+    await recordGreen(preFp);
   }
 }
 

@@ -51,6 +51,8 @@ node harness/new-game.mjs <game-name>
 ```
 This runs the collision guard, template integrity check, clone (excluding stale `dist/`), eyes check, existing-games `STYLE.md` digest, port-5173 reclaim, and background Vite launch + readiness poll, returning one JSON object (`{ ok, game, url, pid, eyes, styleDigest }`).
 
+- **If it exits 3 (`workspace/game-template` has uncommitted changes):** restore the template first (`git checkout -- workspace/game-template && git clean -fd workspace/game-template`), then re-run `node harness/new-game.mjs <game-name>`.
+- **Check `eyes` in the JSON output:** if `eyes` is not ready, run `npm run setup` at the repo root before running `look` or `verify`.
 - **If it exits 2 (`workspace/<game-name>` already exists):** stop and hand off to **iterating-on-a-game**, or ask the user: pick a new name, iterate on the existing game, or explicitly overwrite. **Overwrite means safety-commit, then delete, then clone** (delegate to `lifecycle-runner`):
   1. Stop the game's dev server first: `kill -- -$(cat /tmp/retrovibe-dev-<name>.pid) && rm /tmp/retrovibe-dev-<name>.pid` (no pid file → `ps -eo pid,args | awk '/node .*vite/ && !/awk/'` + `readlink /proc/<pid>/cwd`, then `kill <pid>`).
   2. Pathspec-limited checkpoint of the old game: `git add workspace/<name> && git commit -m "checkpoint <name> before overwrite" -- workspace/<name>` (skip only if `git status --porcelain workspace/<name>` is empty AND the folder is already in git history).
@@ -63,9 +65,9 @@ This runs the collision guard, template integrity check, clone (excluding stale 
 Write `STYLE.md` and `state.ts` (the shared `Game` contract) immediately after Step 2 returns. Pass the compact `styleDigest` from Step 2 and the exact `state.ts` types directly in each `game-writer`'s brief so writers start writing immediately without reading every template file or other games' `STYLE.md`.
 
 **Writer-brief guardrails (always include):**
-- Draw the player sprite larger than its hitbox (forgiving arcade feel and clear hero silhouette).
+- Keep hitboxes `{w, h}` within ~1 px of rendered size (excluding keyline; a slight 1–2 px forgiving player hurtbox inset is allowed for arcade feel).
 - Keep the hostile/hazard color off the player and bosses so threats read unambiguously.
-- Make end-screen panels (`GAME_OVER` / `WIN`) opaque with no world banners or HUD bleeding behind them.
+- On terminal screens (`GAME_OVER` / `WIN`), use `dimScene(pc, 0.6)` + hollow `drawFrame` with world banners/HUD suppressed — OR an opaque `drawPanel` without `dimScene` (dim OR plate, never both).
 - Batch multiple `Write` calls in parallel in the same turn (1–2 turns per writer, never one file per turn).
 - Keep `game/devhook.ts` tiny (~25–45 lines) by calling `createDevHook` from `'../engine'`.
 - Renderer/UI writers run `npm run look -- --scenes ...` themselves (retrying outside the sandbox if blocked), inspect their own screenshots, and fix visual issues **in the same warm subagent** — avoid cold polish re-spawns.
@@ -78,7 +80,7 @@ Open a companion skill only when its domain is touched: **building-platformer-ga
 
 **Batch writes into 2 milestones** (`PostToolUse` does not block mid-refactor edits, so write cohesive modules in parallel `Write` calls before running checks):
 1. **Milestone 1 — Complete playable game:** rewrite `STYLE.md` + write all `game/*.ts` modules + `devhook.ts` in parallel → run `npm run check && npm run lint` once → run **one batched** `npm run look -- --scenes title,playing,gameover` (reuses one browser page; supports extra query params like `playing?level=1,playing?level=2`) and view the screenshots.
-2. **Milestone 2 — Visual & feel polish pass:** fix everything `look` showed + run **improving-game-quality**'s 15-item checklist → run `npm run verify -- --scenes title,playing,gameover` (and view any visually changed scene).
+2. **Milestone 2 — Visual & feel polish pass:** fix everything `look` showed + run **improving-game-quality**'s 15-item checklist → run `npm run verify -- --scenes title,playing,gameover` (PASS prints each scene's screenshot path directly so you can view any visually changed scene without a second Chromium launch; run `npm run look` when you need full `state` JSON).
 
 **Parallel writer fast paths (default for non-trivial games):** once `STYLE.md` + `state.ts` (the shared `Game` contract) are written, spawn `game-writer` agents in parallel against the same warm dev server:
 - **3-writer split (default for full games — cuts the Art/UI critical path in half):**
@@ -91,7 +93,7 @@ If a visual follow-up is needed after a writer reports, message the **existing w
 
 ## Step 4 — Validation & hand off
 
-If the final writer did not already report `TOTAL PASS` and clean `look` screenshots with no subsequent edits, run **once** before handing off (combines build, lint, check, and batched `look` in a single Chromium launch):
+If the final writer did not already report `TOTAL PASS` and clean `look` screenshots with no subsequent edits, run **once** before handing off (combines build, lint, check, and batched `look` in a single Chromium launch, printing each scene's screenshot path on PASS; run `npm run look` when you need full `state` JSON):
 ```bash
 cd workspace/<game-name> && npm run verify -- --scenes title,playing,gameover
 ```

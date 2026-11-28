@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { EYES_MARKER } from './browser.mjs';
 
@@ -72,18 +72,12 @@ function eslintProblems(result, root) {
   });
 }
 
-function eslintCachePath(root, extraEnv) {
-  const dir = join(root, 'node_modules', '.cache', 'retrovibe', 'hooks');
-  mkdirSync(dir, { recursive: true });
-  return join(dir, extraEnv.RETROVIBE_FAST_LINT === '1' ? 'eslint-fast' : 'eslint-full');
-}
-
 export async function lintPaths(root, targets, extraEnv = {}) {
   if (targets.length === 0) {
     return [];
   }
-  const cache = eslintCachePath(root, extraEnv);
-  const r = await execNode(root, [join(root, ENTRY.eslint), '--no-warn-ignored', '--cache', '--cache-location', cache, '--format', 'json', ...targets], CHECK_MS * 2, extraEnv);
+  const env = { ...extraEnv, RETROVIBE_FAST_LINT: extraEnv.RETROVIBE_FAST_LINT === '1' ? '1' : '0' };
+  const r = await execNode(root, [join(root, ENTRY.eslint), '--no-warn-ignored', '--format', 'json', ...targets], CHECK_MS * 2, env);
   if (r.timedOut) {
     return [{ file: '(eslint)', text: `eslint timed out after ${String(CHECK_MS * 2 / 1000)}s` }];
   }
@@ -116,17 +110,17 @@ export function engineMissing(root, unit) {
   return unit.kind === 'fixture' && !existsSync(join(root, unit.dir, 'engine', 'index.ts'));
 }
 
-function tsBuildInfoPath(root, stateDir, unit, scope) {
-  if (scope === '') {
-    return join(stateDir, `tsc-${slug(unit.dir)}-${String(process.pid)}.tsbuildinfo`);
-  }
-  const dir = join(root, 'node_modules', '.cache', 'retrovibe', slug(unit.dir));
-  mkdirSync(dir, { recursive: true });
-  return join(dir, 'tsbuildinfo');
+function isEphemeralScope(scope) {
+  return scope === '' || scope === 'scoped';
+}
+
+function tsBuildInfoPath(stateDir, unit, scope) {
+  const tag = isEphemeralScope(scope) ? String(process.pid) : scope;
+  return join(stateDir, `tsc-${slug(unit.dir)}-${tag}.tsbuildinfo`);
 }
 
 export async function typeErrors(root, stateDir, unit, scope = '') {
-  const info = tsBuildInfoPath(root, stateDir, unit, scope);
+  const info = tsBuildInfoPath(stateDir, unit, scope);
   const project = join(unit.dir, 'tsconfig.json');
   const args = [join(root, ENTRY.tsc), '-p', project, '--noEmit', '--pretty', 'false', '--incremental', '--tsBuildInfoFile', info];
   try {
@@ -137,7 +131,7 @@ export async function typeErrors(root, stateDir, unit, scope = '') {
     const errors = parseTsc(`${r.stdout}${r.stderr}`);
     return r.code !== 0 && errors.length === 0 ? [{ file: '(tsc)', text: tail(`${r.stdout}${r.stderr}`, 12) }] : errors;
   } finally {
-    if (scope === '') {
+    if (isEphemeralScope(scope)) {
       rmSync(info, { force: true });
     }
   }

@@ -16,9 +16,9 @@ function runBin(name, args) {
 }
 
 if (cmd === 'check') {
-  runBin('tsc', ['--noEmit', '--incremental', '--tsBuildInfoFile', cacheFile('tsbuildinfo'), ...extra]);
+  runBin('tsc', ['--noEmit', '--incremental', '--tsBuildInfoFile', cacheFile('tsbuildinfo-tool'), ...extra]);
 } else if (cmd === 'lint') {
-  runBin('eslint', ['.', '--cache', '--cache-location', cacheFile('eslintcache'), ...extra]);
+  runBin('eslint', ['.', ...extra]);
 } else {
   console.error('usage: node scripts/tool.mjs <check|lint> [...args]');
   process.exit(1);

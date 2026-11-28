@@ -73,7 +73,10 @@ export function installDevHook(g: Game): LoopCallbacks {
     setRng: (rng) => { g.rng = rng; },
     reset: () => {
       Object.assign(g, createGame(g.app), { best: 0 });
-      g.app.scenes.to('TITLE');
+      g.app.scenes.reset('TITLE');
+      g.app.particles.clear();
+      g.app.juice.reset();
+      g.app.input.endFrame();
     },
     fixtures: (driver) => {
       const builders = fixtureBuilders(g, driver);
