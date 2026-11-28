@@ -1,13 +1,31 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
 import { killChildren } from './feedback-checks.mjs';
 import { gateByHand, precommit } from './feedback-commit.mjs';
 import { handleEdit } from './feedback-edit.mjs';
 import { handleStop } from './feedback-stop.mjs';
-import { agentKey, findRepo, freshAgent, logEvent, readState, releaseActiveLocks, updateState } from './feedback-state.mjs';
-import { ownFingerprints } from './feedback-units.mjs';
+import { agentKey, findRepo, freshAgent, gatedFiles, logEvent, readState, releaseActiveLocks, updateState } from './feedback-state.mjs';
+import { ownFingerprints, unitFingerprint, unitOf } from './feedback-units.mjs';
 
-const LIMIT_MS = { edit: 55000, stop: 580000, 'session-start': 25000, 'subagent-start': 25000, precommit: 590000, gate: 590000 };
+const LIMIT_MS = {
+  edit: 55000,
+  stop: 580000,
+  'session-start': 25000,
+  'subagent-start': 25000,
+  fingerprint: 15000,
+  'record-green': 15000,
+  precommit: 590000,
+  gate: 590000,
+};
 const READS_HOOK_INPUT = new Set(['edit', 'stop', 'session-start', 'subagent-start']);
+
+function realPathOrSelf(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
 
 function readInput(command) {
   if (!READS_HOOK_INPUT.has(command) || process.stdin.isTTY) {
@@ -23,8 +41,11 @@ function readInput(command) {
 function sessionStart(input, repo) {
   const session = String(input.session_id ?? 'cli');
   const existing = readState(repo.dir);
-  const fps = session in existing.baselines ? null : ownFingerprints(repo.root);
-  const agent = `main:${session}` in existing.agents ? null : freshAgent(repo.root, {});
+  const needsFps = !(session in existing.baselines);
+  const needsAgent = !(`main:${session}` in existing.agents);
+  const all = needsFps || needsAgent ? gatedFiles(repo.root) : null;
+  const fps = needsFps ? ownFingerprints(repo.root, all) : null;
+  const agent = needsAgent ? freshAgent(repo.root, {}, all) : null;
   updateState(repo.dir, (state) => {
     if (fps !== null) {
       state.baselines[session] ??= fps;
@@ -38,10 +59,69 @@ function sessionStart(input, repo) {
 
 function subagentStart(input, repo) {
   const key = `agent:${String(input.agent_id ?? 'unknown')}`;
-  const agent = freshAgent(repo.root, { startFps: ownFingerprints(repo.root) });
+  const all = gatedFiles(repo.root);
+  const agent = freshAgent(repo.root, { startFps: ownFingerprints(repo.root, all) }, all);
   updateState(repo.dir, (state) => {
     state.agents[key] = agent;
     state.active[key] = Date.now();
+  });
+  return { code: 0 };
+}
+
+function unitTarget(repo, arg) {
+  if (!arg) {
+    return null;
+  }
+  const rel = relative(realPathOrSelf(repo.root), realPathOrSelf(resolve(arg))).replace(/\\/g, '/').replace(/\/+$/, '');
+  if (rel === '' || rel.startsWith('..')) {
+    return null;
+  }
+  const unit = unitOf(repo.root, `${rel}/`);
+  if (unit.kind === 'gone' || unit.kind === 'tooling') {
+    return null;
+  }
+  const all = gatedFiles(repo.root);
+  if (all.length === 0) {
+    return null;
+  }
+  return { unit, fp: unitFingerprint(repo.root, unit, all) };
+}
+
+function parseRecordArgs(args) {
+  let dir = '';
+  let expectedFp = null;
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === '--fp' && i + 1 < args.length) {
+      expectedFp = args[i + 1];
+      i += 1;
+    } else if (args[i].startsWith('--fp=')) {
+      expectedFp = args[i].slice(5);
+    } else if (!args[i].startsWith('--') && dir === '') {
+      dir = args[i];
+    }
+  }
+  return { dir, expectedFp };
+}
+
+function printFingerprint(_input, repo) {
+  const target = unitTarget(repo, process.argv[3]);
+  if (target !== null) {
+    process.stdout.write(`${target.fp}\n`);
+  }
+  return { code: 0 };
+}
+
+function recordGreen(_input, repo) {
+  const { dir, expectedFp } = parseRecordArgs(process.argv.slice(3));
+  const target = unitTarget(repo, dir);
+  if (target === null) {
+    return { code: 0 };
+  }
+  if (expectedFp !== null && target.fp !== expectedFp) {
+    return { code: 0 };
+  }
+  updateState(repo.dir, (state) => {
+    state.green[target.unit.id] = target.fp;
   });
   return { code: 0 };
 }
@@ -51,6 +131,8 @@ const COMMANDS = {
   stop: handleStop,
   'session-start': sessionStart,
   'subagent-start': subagentStart,
+  fingerprint: printFingerprint,
+  'record-green': recordGreen,
   precommit: (_input, repo) => precommit(repo),
   gate: (_input, repo) => gateByHand(repo),
 };

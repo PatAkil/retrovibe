@@ -9,18 +9,21 @@ export interface Juice {
   update(dt: number): void;
   preRender(ctx: CanvasRenderingContext2D): void;
   postRender(ctx: CanvasRenderingContext2D, width: number, height: number): void;
+  reset(): void;
 }
 
 interface Flash {
   readonly trigger: (color: string, duration: number, origin?: Point) => void;
   update(dt: number): void;
   render(ctx: CanvasRenderingContext2D, width: number, height: number): void;
+  reset(): void;
 }
 
 interface Shake {
   readonly trigger: (intensity: number, duration: number) => void;
   update(dt: number): void;
   apply(ctx: CanvasRenderingContext2D): void;
+  reset(): void;
 }
 
 const PEAK_UNIFORM = 0.55;
@@ -83,6 +86,10 @@ function createFlash(): Flash {
       ctx.fillRect(0, 0, width, height);
       ctx.globalAlpha = 1;
     },
+    reset() {
+      time = 0;
+      dur = 0;
+    },
   };
 }
 
@@ -108,6 +115,11 @@ function createShake(): Shake {
         Math.round((Math.random() * 2 - 1) * mag),
         Math.round((Math.random() * 2 - 1) * mag),
       );
+    },
+    reset() {
+      amp = 0;
+      time = 0;
+      dur = 0;
     },
   };
 }
@@ -137,6 +149,11 @@ export function createJuice(): Juice {
     postRender(ctx, width, height) {
       ctx.restore();
       flash.render(ctx, width, height);
+    },
+    reset() {
+      freezeTime = 0;
+      shake.reset();
+      flash.reset();
     },
   };
 }

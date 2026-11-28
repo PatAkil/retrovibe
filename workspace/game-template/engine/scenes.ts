@@ -12,6 +12,7 @@ export interface SceneMachine {
   readonly current: Scene;
   is(s: Scene): boolean;
   to(s: Scene): boolean;
+  reset(s?: Scene): void;
   onEnter(s: Scene, fn: () => void): void;
 }
 
@@ -42,6 +43,9 @@ export function createScenes(initial: Scene = 'TITLE', opts: SceneOptions = {}):
       const handlers = enterHandlers.get(s);
       if (handlers) {for (const fn of handlers) {fn();}}
       return true;
+    },
+    reset(s = initial) {
+      current = s;
     },
     onEnter(s, fn) {
       const list = enterHandlers.get(s);

@@ -26,6 +26,7 @@ export interface ParticleSystem {
   render(ctx: CanvasRenderingContext2D): void;
   burst(x: number, y: number, opts?: BurstOptions): void;
   setAmbient(preset: AmbientPreset | null, color?: string): void;
+  clear(): void;
 }
 
 export interface ParticleOptions {
@@ -99,6 +100,10 @@ export function createParticles(opts: ParticleOptions): ParticleSystem {
     setAmbient(preset, color) {
       ambientColor = color;
       ambient = rebuild(preset);
+    },
+    clear() {
+      sparks.length = 0;
+      clock = 0;
     },
   };
 }

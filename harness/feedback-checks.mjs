@@ -43,10 +43,10 @@ export function killChildren() {
   }
 }
 
-export function execNode(cwd, args, timeoutMs) {
+export function execNode(cwd, args, timeoutMs, extraEnv = {}) {
   return new Promise((resolve) => {
     const out = { stdout: '', stderr: '', timedOut: false };
-    const env = { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' };
+    const env = { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', ...extraEnv };
     const child = spawn(process.execPath, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
     children.add(child);
     const timer = setTimeout(() => {
@@ -72,11 +72,12 @@ function eslintProblems(result, root) {
   });
 }
 
-export async function lintPaths(root, targets) {
+export async function lintPaths(root, targets, extraEnv = {}) {
   if (targets.length === 0) {
     return [];
   }
-  const r = await execNode(root, [join(root, ENTRY.eslint), '--no-warn-ignored', '--format', 'json', ...targets], CHECK_MS * 2);
+  const env = { ...extraEnv, RETROVIBE_FAST_LINT: extraEnv.RETROVIBE_FAST_LINT === '1' ? '1' : '0' };
+  const r = await execNode(root, [join(root, ENTRY.eslint), '--no-warn-ignored', '--format', 'json', ...targets], CHECK_MS * 2, env);
   if (r.timedOut) {
     return [{ file: '(eslint)', text: `eslint timed out after ${String(CHECK_MS * 2 / 1000)}s` }];
   }
@@ -87,7 +88,7 @@ export async function lintPaths(root, targets) {
   }
 }
 
-export const lintFiles = (root, files) => lintPaths(root, lintable(files));
+export const lintFiles = (root, files, extraEnv = {}) => lintPaths(root, lintable(files), extraEnv);
 
 function parseTsc(out) {
   const errors = [];
@@ -109,9 +110,17 @@ export function engineMissing(root, unit) {
   return unit.kind === 'fixture' && !existsSync(join(root, unit.dir, 'engine', 'index.ts'));
 }
 
+function isEphemeralScope(scope) {
+  return scope === '' || scope === 'scoped';
+}
+
+function tsBuildInfoPath(stateDir, unit, scope) {
+  const tag = isEphemeralScope(scope) ? String(process.pid) : scope;
+  return join(stateDir, `tsc-${slug(unit.dir)}-${tag}.tsbuildinfo`);
+}
+
 export async function typeErrors(root, stateDir, unit, scope = '') {
-  const tag = scope === '' ? String(process.pid) : scope;
-  const info = join(stateDir, `tsc-${slug(unit.dir)}-${tag}.tsbuildinfo`);
+  const info = tsBuildInfoPath(stateDir, unit, scope);
   const project = join(unit.dir, 'tsconfig.json');
   const args = [join(root, ENTRY.tsc), '-p', project, '--noEmit', '--pretty', 'false', '--incremental', '--tsBuildInfoFile', info];
   try {
@@ -122,7 +131,7 @@ export async function typeErrors(root, stateDir, unit, scope = '') {
     const errors = parseTsc(`${r.stdout}${r.stderr}`);
     return r.code !== 0 && errors.length === 0 ? [{ file: '(tsc)', text: tail(`${r.stdout}${r.stderr}`, 12) }] : errors;
   } finally {
-    if (scope === '') {
+    if (isEphemeralScope(scope)) {
       rmSync(info, { force: true });
     }
   }
@@ -140,7 +149,7 @@ const failedGates = (out) => /TOTAL FAIL \(([^)]*)\)/.exec(out)?.[1]?.split(', '
 
 export async function verifyGame(root, unit) {
   const cwd = join(root, unit.dir);
-  const r = await execNode(cwd, [join(cwd, 'scripts', 'verify.mjs')], GATE_MS);
+  const r = await execNode(cwd, [join(cwd, 'scripts', 'verify.mjs')], GATE_MS, { RETROVIBE_SKIP_RECORD_GREEN: '1' });
   const out = `${r.stdout}${r.stderr}${r.timedOut ? `\nverify timed out after ${String(GATE_MS / 1000)}s\n` : ''}`;
   return { name: `npm run verify in ${unit.dir}`, pass: r.code === 0 && !r.timedOut, out, failed: failedGates(r.stdout) };
 }
